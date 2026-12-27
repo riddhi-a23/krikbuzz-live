@@ -95,3 +95,10 @@ I used Claude (Anthropic) as my coding assistant to generate the first version o
 - **At 100,000 fans** the first things to break would be the single Node process (broadcast loop and open sockets), then database load from reconnect storms, then the clients that re-fetch the score on every ball. Fixes: several instances with Redis, serialising each message once, caching recent balls in memory, and using the score inside each ball message.
 - Rate limits are kept in memory per instance. They would move to Redis when scaling out.
 - Replay covers the newest 5000 balls.
+
+
+## Test logins
+
+- Fan: fan@example.com / <the password you chose>
+- Admin: email and password are shared with the evaluators on request (not stored in the repo).
+- Also see `.env.example` for the environment variables. Never commit a real `.env`.
