@@ -25,7 +25,17 @@ export async function llm(system, user) {
 export const template = b => `${b.bowler} to ${b.batter}: ` + (b.wicket ? 'OUT!' :
   b.extra ? `${b.extra}, one extra.` : b.runs === 0 ? 'no run.' : `${b.runs} run${b.runs > 1 ? 's' : ''}.`);
 
+// Free AI quotas are tiny, so commentary gets a small share: one AI line per 20 s and 50 a day.
+// Every other ball gets the factual template, and the rest of the quota stays free for moderation and Ask.
+let lastAi = 0, day = '', usedToday = 0;
+const mayUseAi = () => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== day) { day = today; usedToday = 0; }
+  if (Date.now() - lastAi < 20000 || usedToday >= 50) return false;
+  lastAi = Date.now(); usedToday++; return true;
+};
 export async function commentary(b) {
+  if (!mayUseAi()) return template(b);
   const data = { batter: b.batter, bowler: b.bowler, runs: b.runs, extra: b.extra, wicket: b.wicket };
   const text = await llm('Write one short cricket commentary line using ONLY the JSON facts. No statistics, no digits, no invented events.', JSON.stringify(data));
   // Guardrail: any digit or second line means we use the factual template.
