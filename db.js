@@ -2,7 +2,7 @@
 let query;
 if (process.env.DATABASE_URL) {
   const { default: pg } = await import('pg');
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
   pool.on('error', e => console.error('db', e.message));
   query = async (sql, p) => (await pool.query(sql, p)).rows;
 } else {

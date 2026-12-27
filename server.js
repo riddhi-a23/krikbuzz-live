@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 import { query } from './db.js';
 import { BUCKETS, nextBall, summary, pointsFor, isLegal } from './core.js';
-import { commentary, isAbusive, ask } from './ai.js';
+import { commentary, isAbusive, ask, template } from './ai.js';
 
 const { PORT = 3000, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, TICK_MS = 2500 } = process.env;
 if (!JWT_SECRET) throw new Error('Set JWT_SECRET');
@@ -52,7 +52,9 @@ async function bowl() {
   const s = summary(current);
   if ((isLegal(ball) && s.legal % 6 === 0) || s.wickets >= 10) await scoreOver(innings, ball.over, current);
   // Not awaited: a slow model must never delay the feed.
-  commentary(ball).then(async text => {
+  // Keep only the newest 5000 balls (free database storage), and spend AI quota only while someone is watching.
+  query('delete from balls where match_id=$1 and seq<=$2', [M, ball.seq - 5000]).catch(e => console.error(e.message));
+  (clients.size ? commentary(ball) : Promise.resolve(template(ball))).then(async text => {
     await query('update balls set commentary=$1 where match_id=$2 and seq=$3', [text, M, ball.seq]);
     broadcast({ type: 'commentary', seq: ball.seq, text });
   }).catch(e => console.error(e.message));

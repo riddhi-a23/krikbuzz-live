@@ -1,7 +1,9 @@
 import { summary } from './core.js';
 
 // Any OpenAI-compatible provider (Groq, OpenRouter, Gemini's compatible endpoint).
+let pausedUntil = 0; // after a 429 we stop calling the provider for a while
 export async function llm(system, user) {
+  if (Date.now() < pausedUntil) return null;
   const { LLM_KEY, LLM_MODEL, LLM_URL = 'https://api.groq.com/openai/v1/chat/completions' } = process.env;
   if (!LLM_KEY || !LLM_MODEL) return null;
   try {
@@ -11,7 +13,11 @@ export async function llm(system, user) {
       body: JSON.stringify({ model: LLM_MODEL, temperature: 0.3,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
     });
-    if (!res.ok) { console.error('LLM status', res.status); return null; }
+    if (!res.ok) {
+      console.error('LLM status', res.status);
+      if (res.status === 429) pausedUntil = Date.now() + (Number(res.headers.get('retry-after')) || 60) * 1000;
+      return null;
+    }
     return (await res.json()).choices[0].message.content.trim();
   } catch (e) { console.error('LLM', e.message); return null; }
 }
