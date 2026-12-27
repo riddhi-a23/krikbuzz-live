@@ -5,7 +5,8 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 import { query } from './db.js';
 import { BUCKETS, nextBall, summary, pointsFor, isLegal } from './core.js';
-import { commentary, isAbusive, ask, template } from './ai.js';
+import { commentary, isAbusive, ask, template, inningsSummary } from './ai.js';
+import { createClient } from 'redis';
 
 const { PORT = 3000, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, TICK_MS = 2500 } = process.env;
 if (!JWT_SECRET) throw new Error('Set JWT_SECRET');
@@ -24,7 +25,27 @@ let current = (await query('select data from balls where match_id=$1 and innings
 
 const clients = new Set();
 const send = (c, msg) => c.ws.readyState === 1 && c.ws.send(JSON.stringify(msg));
-const broadcast = msg => { for (const c of clients) c.queue ? c.queue.push(msg) : send(c, msg); };
+const deliver = msg => { for (const c of clients) c.queue ? c.queue.push(msg) : send(c, msg); };
+// G1: with REDIS_URL every instance publishes its messages, and the others deliver them to their own fans.
+const ID = Math.random().toString(36).slice(2);
+let pub;
+if (process.env.REDIS_URL) {
+  pub = createClient({ url: process.env.REDIS_URL });
+  const subc = pub.duplicate();
+  for (const r of [pub, subc]) r.on('error', e => console.error('redis', e.message));
+  await pub.connect(); await subc.connect();
+  await subc.subscribe('kb', raw => {
+    const { from, msg } = JSON.parse(raw);
+    if (from === ID) return;
+    if (msg.type === 'ball') { // followers keep their own copy of the live innings
+      if (msg.seq <= seq) return;
+      if (msg.innings !== innings) { innings = msg.innings; current = []; }
+      seq = msg.seq; current.push(msg);
+    }
+    deliver(msg);
+  });
+}
+const broadcast = msg => { deliver(msg); pub?.publish('kb', JSON.stringify({ from: ID, msg })).catch(e => console.error(e.message)); };
 
 // The over that is open for predictions: the one after the over now being played.
 const openOver = () => {
@@ -52,6 +73,13 @@ async function bowl() {
   const s = summary(current);
   if ((isLegal(ball) && s.legal % 6 === 0) || s.wickets >= 10) await scoreOver(innings, ball.over, current);
   // Not awaited: a slow model must never delay the feed.
+  if (s.wickets >= 10 || s.legal >= 120) { // innings over: AI summary, off the live path
+    const done = [...current], inn = ball.innings;
+    inningsSummary(done).then(async highlights => {
+      await query('insert into summaries(match_id,innings,highlights) values($1,$2,$3) on conflict do nothing', [M, inn, JSON.stringify(highlights)]);
+      broadcast({ type: 'summary', innings: inn, highlights });
+    }).catch(e => console.error(e.message));
+  }
   // Keep only the newest 5000 balls (free database storage), and spend AI quota only while someone is watching.
   query('delete from balls where match_id=$1 and seq<=$2', [M, ball.seq - 5000]).catch(e => console.error(e.message));
   (clients.size ? commentary(ball) : Promise.resolve(template(ball))).then(async text => {
@@ -61,7 +89,7 @@ async function bowl() {
 }
 let chain = Promise.resolve(); // one ball at a time, so seq never collides
 const queueBall = () => (chain = chain.catch(() => {}).then(bowl));
-(async function loop() {
+if (process.env.SIMULATOR !== 'off') (async function loop() { // exactly one instance runs the simulator
   try { await queueBall(); } catch (e) { console.error('bowl', e.message); }
   setTimeout(loop, TICK_MS);
 })();
@@ -103,6 +131,7 @@ app.post('/api/auth/login', async (req, res) => {
   u && checkPw(String(password), u.hash) ? res.json(session(u)) : fail(res, 401, 'Wrong email or password');
 });
 app.get('/api/matches', (req, res) => res.json({ matches: [{ id: M, title: 'Demo match', status: 'live', lastSeq: seq, innings, score: summary(current), openOver: openOver() }] }));
+app.get('/api/matches/:id/summary', async (req, res) => res.json({ summary: (await query('select innings, highlights from summaries where match_id=$1 order by innings desc limit 1', [M]))[0] ?? null }));
 app.get('/api/matches/:id/balls', async (req, res) => res.json({ balls: await ballsSince(parseInt(req.query.since) || 0) }));
 
 app.post('/api/matches/:id/predictions', auth(), async (req, res) => {
@@ -143,6 +172,7 @@ app.post('/api/matches/:id/ask', async (req, res) => {
   res.json({ answer: await ask(q, [...current]) });
 });
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => {
+  if (process.env.SIMULATOR === 'off') return fail(res, 503, 'Call the simulator instance');
   const n = Math.min(Math.max(parseInt(req.body?.balls) || 1, 1), 12);
   for (let i = 0; i < n; i++) await queueBall();
   res.json({ ok: true, lastSeq: seq });

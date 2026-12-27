@@ -14,6 +14,7 @@ for (const sql of [
   `create table if not exists users(id serial primary key, email text unique not null, name text not null, hash text not null, role text not null default 'fan')`,
   `create table if not exists balls(match_id text, seq int, innings int, data jsonb not null, commentary text, primary key(match_id, seq))`,
   `create table if not exists predictions(match_id text, user_id int references users(id), innings int, "over" int, bucket text not null, points int, primary key(match_id, user_id, innings, "over"))`,
+  `create table if not exists summaries(match_id text, innings int, highlights jsonb not null, primary key(match_id, innings))`,
   `create table if not exists chat(id serial primary key, match_id text, user_id int references users(id), text text not null, at timestamptz default now())`
 ]) await query(sql);
 export { query };

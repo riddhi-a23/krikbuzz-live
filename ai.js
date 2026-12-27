@@ -96,3 +96,19 @@ export async function ask(question, balls) {
   }
   return REFUSAL;
 }
+
+// G2: three highlights computed from the data; the model may only reword them.
+export async function inningsSummary(balls) {
+  const s = summary(balls);
+  const bat = Object.entries(s.batters).sort((a, b) => b[1].runs - a[1].runs)[0];
+  const bowl = Object.entries(s.bowlers).sort((a, b) => b[1].wickets - a[1].wickets || a[1].runs - b[1].runs)[0];
+  const facts = [
+    `The innings ended on ${s.runs}/${s.wickets} after ${s.overs} overs, a run rate of ${s.runRate}.`,
+    `${bat[0]} top scored with ${bat[1].runs} runs off ${bat[1].balls} balls.`,
+    `${bowl[0]} was the best bowler with ${bowl[1].wickets} wickets for ${bowl[1].runs} runs.`];
+  const out = await llm('Rewrite each of the three cricket facts as one lively sentence. Keep every name and number exactly. Add nothing new. Return exactly three lines, no numbering.', facts.join('\n'));
+  const lines = out?.split('\n').map(l => l.trim()).filter(Boolean);
+  const nums = t => (t.match(/\d+(\.\d+)?/g) ?? []).join(',');
+  // Guardrail: if any line's numbers differ from the facts, use the plain facts.
+  return lines?.length === 3 && lines.every((l, i) => nums(l) === nums(facts[i])) ? lines : facts;
+}

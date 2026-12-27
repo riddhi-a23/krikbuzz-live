@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Krikbuzz Live</title>
+<title>Krikbuzz Live</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0f5a3c"><link rel="icon" href="/icon-192.png">
 <style>
 :root{--bg:#f3f6f1;--card:#fff;--ink:#14241b;--pitch:#0f5a3c;--line:#cbd6cc;--ball:#b3261e}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
@@ -10,10 +10,10 @@ section{background:var(--card);border:1px solid var(--line);border-radius:8px;pa
 ul,ol{margin:0;padding-left:20px}.scroll{max-height:320px;overflow:auto;overflow-wrap:anywhere}
 input,button{font:inherit;padding:9px;border-radius:6px;border:1px solid var(--line);max-width:100%}
 button{background:var(--pitch);color:#fff;cursor:pointer}:focus-visible{outline:3px solid #e9a800}
-form{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}form input{flex:1}.err{color:var(--ball)}
+header button{margin-top:8px;background:#fff;color:var(--pitch)}form{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}form input{flex:1}.err{color:var(--ball)}
 </style>
 <header><div>Krikbuzz Live, demo match · <span id="conn" role="status">connecting…</span></div>
-<div id="score">–</div><div id="meta">Loading score…</div></header>
+<div id="score">–</div><div id="meta">Loading score…</div><button id="notify" type="button">Enable wicket alerts</button></header>
 <main>
 <section><h2>Ball by ball</h2><ul id="feed" class="scroll"><li>Waiting for the first ball…</li></ul></section>
 <section><h2 id="who">Log in to predict and chat</h2>
@@ -24,6 +24,7 @@ form{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}form input{flex:1}.err{c
 <section><h2>Fan chat</h2><ul id="chat" class="scroll" aria-live="polite"><li>No messages yet.</li></ul>
 <form id="say"><input name="text" aria-label="Chat message" placeholder="Say something" maxlength="300" required><button>Send</button></form></section>
 <section><h2>Ask the match</h2><form id="ask"><input name="q" aria-label="Question" placeholder="Who is the top scorer?" maxlength="200" required><button>Ask</button></form><p id="answer" aria-live="polite">Ask about this innings.</p></section>
+<section><h2>Innings summary</h2><ul id="sum"><li>Appears when an innings ends.</li></ul></section>
 </main>
 <script>
 const $ = id => document.getElementById(id), API = '/api/matches/demo';
@@ -61,7 +62,8 @@ function connect() {
   ws.onopen = async () => { retry = 500; $('conn').textContent = 'live'; board(); try { (await api(API + '/chat')).messages.forEach(addChat); } catch {} };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.type === 'ball') { addBall(m); if (m.score) refresh(); }
+    if (m.type === 'ball') { addBall(m); if (m.score) { refresh(); if (m.wicket) alertWicket(m); } }
+    if (m.type === 'summary') showSummary(m.highlights);
     if (m.type === 'commentary' && $('b' + m.seq)) $('b' + m.seq).textContent = $('b' + m.seq).textContent.split(' ')[0] + ' ' + m.text;
     if (m.type === 'chat') addChat(m);
     if (m.type === 'leaderboard') board();
@@ -84,5 +86,12 @@ $('buckets').onclick = async e => {
 };
 $('say').onsubmit = async e => { e.preventDefault(); const f = e.target; try { addChat((await api(API + '/chat', { text: f.text.value })).message); f.reset(); } catch (x) { note(x.message, true); alert(x.message); } };
 $('ask').onsubmit = async e => { e.preventDefault(); $('answer').textContent = 'Checking the scorebook…'; try { $('answer').textContent = (await api(API + '/ask', { question: e.target.q.value })).answer; } catch (x) { $('answer').textContent = x.message; } };
+const showSummary = lines => $('sum').replaceChildren(...lines.map(t => li(t)));
+function alertWicket(b) { // while the app is open in the background; no server push
+  try { if (Notification.permission === 'granted' && document.hidden) new Notification('Wicket!', { body: b.batter + ' is out, bowled by ' + b.bowler + '. ' + b.score.runs + '/' + b.score.wickets }); } catch {}
+}
+$('notify').onclick = async () => { try { $('notify').textContent = (await Notification.requestPermission()) === 'granted' ? 'Wicket alerts on' : 'Alerts blocked'; } catch { $('notify').textContent = 'Alerts not supported'; } };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+api(API + '/summary').then(d => d.summary && showSummary(d.summary.highlights)).catch(() => {});
 (async () => { const m = await refresh(); lastSeq = Math.max((m?.lastSeq || 0) - 30, 0); connect(); })();
 </script></html>
