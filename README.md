@@ -99,6 +99,11 @@ I used Claude (Anthropic) as my coding assistant to generate the first version o
 
 ## Test logins
 
-- Fan: fan@example.com / <the password you chose>
+- Fan: fan1@example.com / fan1@example.com
 - Admin: email and password are shared with the evaluators on request (not stored in the repo).
-- Also see `.env.example` for the environment variables. Never commit a real `.env`.
+- Also see `.env.example` for the environment variables. Never commit a real `.env`. 
+
+
+## Test logins
+- Fan: fan1@example.com / fan1@example.com
+- Admin (demo only, can trigger extra simulated balls): admin@krikbuzz.demo / getlost123@
