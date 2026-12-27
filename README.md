@@ -105,5 +105,5 @@ I used Claude (Anthropic) as my coding assistant to generate the first version o
 
 
 ## Test logins
-- Fan: fan1@example.com / fan1@example.com
+- Fan: fan1@example.com / fanfan
 - Admin (demo only, can trigger extra simulated balls): admin@krikbuzz.demo / getlost123@
